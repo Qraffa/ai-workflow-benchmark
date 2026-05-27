@@ -15,6 +15,7 @@ _FALLBACK: dict[str, str] = {
     "pi": "awb.adapters.pi:PiAdapter",
     "gemini-cli": "awb.adapters.gemini_cli:GeminiCliAdapter",
     "codex-cli": "awb.adapters.codex_cli:CodexCliAdapter",
+    "opencode": "awb.adapters.opencode:OpenCodeAdapter",
     "windsurf": "awb.adapters.windsurf:WindsurfAdapter",
     "copilot": "awb.adapters.copilot_cli:CopilotCliAdapter",
 }

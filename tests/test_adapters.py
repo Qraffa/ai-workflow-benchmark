@@ -70,6 +70,12 @@ def test_codex_adapter_registered():
     assert "codex-cli" in _FALLBACK
 
 
+def test_opencode_adapter_registered():
+    from awb.adapters.registry import _FALLBACK
+
+    assert "opencode" in _FALLBACK
+
+
 def test_windsurf_adapter_registered():
     from awb.adapters.registry import _FALLBACK
 
@@ -94,6 +100,112 @@ def test_codex_config_hash_deterministic():
 
     adapter = CodexCliAdapter()
     assert adapter.get_config_hash() == adapter.get_config_hash()
+
+
+def test_opencode_config_hash_deterministic():
+    from awb.adapters.opencode import OpenCodeAdapter
+
+    adapter = OpenCodeAdapter()
+    assert adapter.get_config_hash() == adapter.get_config_hash()
+
+
+def test_opencode_command_uses_noninteractive_json_mode():
+    from awb.adapters.opencode import OpenCodeAdapter
+
+    adapter = OpenCodeAdapter()
+    cmd = adapter._get_cmd("fix the bug", max_turns=5)
+    assert cmd == [
+        "opencode",
+        "run",
+        "--format",
+        "json",
+        "--dangerously-skip-permissions",
+        "fix the bug",
+    ]
+
+
+def test_opencode_normalizes_step_finish_and_result_events():
+    from awb.adapters.opencode import OpenCodeAdapter
+
+    adapter = OpenCodeAdapter()
+    events = adapter._normalize_event(
+        {
+            "type": "message.part.updated",
+            "properties": {
+                "part": {
+                    "type": "step-finish",
+                    "cost": 0.012,
+                    "tokens": {
+                        "input": 10,
+                        "output": 5,
+                        "cache": {"read": 3, "write": 2},
+                    },
+                }
+            },
+        },
+        set(),
+    )
+    assert events == [
+        {
+            "type": "assistant",
+            "message": {
+                "usage": {
+                    "input_tokens": 10,
+                    "output_tokens": 5,
+                    "cache_read_input_tokens": 3,
+                    "cache_creation_input_tokens": 2,
+                },
+                "content": [],
+            },
+            "cost_usd": 0.012,
+        }
+    ]
+
+    result = adapter._normalize_event(
+        {
+            "type": "message.updated",
+            "properties": {
+                "info": {
+                    "role": "assistant",
+                    "providerID": "anthropic",
+                    "modelID": "claude-sonnet-4",
+                    "cost": 0.02,
+                    "tokens": {
+                        "input": 20,
+                        "output": 8,
+                        "cache": {"read": 4, "write": 1},
+                    },
+                }
+            },
+        },
+        set(),
+    )
+    assert result == [
+        {
+            "type": "result",
+            "usage": {
+                "input_tokens": 20,
+                "output_tokens": 8,
+                "cache_read_input_tokens": 4,
+                "cache_creation_input_tokens": 1,
+            },
+            "total_cost_usd": 0.02,
+            "model": "anthropic/claude-sonnet-4",
+        }
+    ]
+
+
+def test_opencode_deduplicates_tool_events_by_call_id():
+    from awb.adapters.opencode import OpenCodeAdapter
+
+    adapter = OpenCodeAdapter()
+    seen: set[str] = set()
+    raw = {
+        "type": "message.part.updated",
+        "properties": {"part": {"type": "tool", "callID": "call_1", "tool": "bash"}},
+    }
+    assert adapter._normalize_event(raw, seen) == [{"type": "tool_use", "name": "bash"}]
+    assert adapter._normalize_event(raw, seen) == []
 
 
 def test_on_event_signature_is_callable_typed():

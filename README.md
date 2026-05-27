@@ -387,6 +387,7 @@ Run `awb validate` to check your task before opening a PR. Full guide: [CONTRIBU
 | Pi | `pi` | Full |
 | Gemini CLI | `gemini-cli` | Full |
 | Codex CLI | `codex-cli` | Full |
+| OpenCode | `opencode` | Full |
 | Cursor | `cursor` | Planned |
 | Aider | `aider` | Planned |
 | Windsurf | `windsurf` | Planned |
