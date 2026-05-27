@@ -21,13 +21,15 @@ class OpenCodeAdapter(ToolAdapter):
     display_name = "OpenCode"
     _streams_events_inline = True
 
-    def _get_cmd(self, prompt: str, max_turns: int) -> list[str]:
+    def _get_cmd(self, prompt: str, max_turns: int, workspace: Path) -> list[str]:
         return [
             "opencode",
             "run",
             "--format",
             "json",
             "--dangerously-skip-permissions",
+            "--dir",
+            str(workspace),
             prompt,
         ]
 
@@ -47,7 +49,7 @@ class OpenCodeAdapter(ToolAdapter):
         timeout_seconds: int = 1800,
         on_event: StreamEventCallback | None = None,
     ) -> ToolResult:
-        cmd = self._get_cmd(prompt, max_turns)
+        cmd = self._get_cmd(prompt, max_turns, workspace)
         env = self._get_env()
         terminate = asyncio.Event()
         seen_tool_calls: set[str] = set()
@@ -98,9 +100,9 @@ class OpenCodeAdapter(ToolAdapter):
                 chunks.append(chunk)
             return b"".join(chunks)
 
-        read_task = asyncio.create_task(_read_stdout())
-        stderr_task = asyncio.create_task(_read_stderr())
-        terminate_task = asyncio.create_task(terminate.wait())
+        read_task = asyncio.create_task(_read_stdout(), name="opencode_read_stdout")
+        stderr_task = asyncio.create_task(_read_stderr(), name="opencode_read_stderr")
+        terminate_task = asyncio.create_task(terminate.wait(), name="opencode_terminate")
 
         try:
             done, _ = await asyncio.wait(
@@ -155,39 +157,22 @@ class OpenCodeAdapter(ToolAdapter):
             return []
 
         event_type = raw_event.get("type")
-        props = raw_event.get("properties") if isinstance(raw_event.get("properties"), dict) else {}
+        part = raw_event.get("part") if isinstance(raw_event.get("part"), dict) else {}
         events: list[dict] = []
 
-        if event_type == "message.updated":
-            info = props.get("info", {})
-            if isinstance(info, dict) and info.get("role") == "assistant":
-                usage = self._usage_from_tokens(info.get("tokens", {}))
-                event: dict = {
-                    "type": "result",
-                    "usage": usage,
-                    "total_cost_usd": info.get("cost", 0),
-                }
-                if info.get("modelID"):
-                    event["model"] = self._model_name(info)
-                events.append(event)
-
-        elif event_type == "message.part.updated":
-            part = props.get("part", {})
-            if not isinstance(part, dict):
+        if event_type == "tool_use":
+            call_id = str(part.get("callID") or part.get("id") or "")
+            if call_id and call_id in seen_tool_calls:
                 return []
-            part_type = part.get("type")
-            if part_type == "tool":
-                call_id = str(part.get("callID") or part.get("id") or "")
-                if call_id and call_id in seen_tool_calls:
-                    return []
-                if call_id:
-                    seen_tool_calls.add(call_id)
-                events.append({"type": "tool_use", "name": part.get("tool", "unknown")})
-            elif part_type == "step-finish":
-                usage = self._usage_from_tokens(part.get("tokens", {}))
-                message = {"usage": usage, "content": []}
-                event = {"type": "assistant", "message": message, "cost_usd": part.get("cost", 0)}
-                events.append(event)
+            if call_id:
+                seen_tool_calls.add(call_id)
+            events.append({"type": "tool_use", "name": part.get("tool", "unknown")})
+
+        elif event_type == "step_finish":
+            usage = self._usage_from_tokens(part.get("tokens", {}))
+            message = {"usage": usage, "content": []}
+            event: dict = {"type": "assistant", "message": message, "cost_usd": part.get("cost", 0)}
+            events.append(event)
 
         return events
 
